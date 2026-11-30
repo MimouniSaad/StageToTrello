@@ -1,0 +1,47 @@
+# Analyse statique de sécurité (SAST) avec CodeQL : https://codeql.github.com
+# Résultats dans l'onglet Security → Code scanning, annotations sur les PR.
+name: CodeQL
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  schedule:
+    # Chaque dimanche : les règles de CodeQL évoluent, même quand le code ne change pas
+    - cron: "30 1 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # publier les résultats dans l'onglet Security, et seulement ce job
+    strategy:
+      fail-fast: false
+      matrix:
+        # javascript : l'extension, le relais, les scripts et les tests
+        # actions : les workflows de .github/workflows eux-mêmes
+        language: [actions, javascript]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Initialiser CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          ## Queries from the default suite, plus lower severity and precision queries
+          ## OR
+          ## queries: security-and-quality
+          ## Queries from security-extended, plus maintainability and reliability queries
+          queries: security-extended
+          config-file: ./.github/codeql/codeql-config.yml
+      - name: Analyse CodeQL
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"

@@ -1,0 +1,6 @@
+# Configuration de CodeQL (workflow .github/workflows/codeql.yml)
+paths-ignore:
+  # Code tiers (Mozilla Readability), copie vérifiée par empreinte (#64)
+  - extension/lib/Readability.js
+  # Exemples volontairement dangereux qui servent à tester les règles Semgrep (#63)
+  - .semgrep/regles.js
