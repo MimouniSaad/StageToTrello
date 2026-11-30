@@ -127,6 +127,7 @@ async function callGroq(prompt, env) {
 async function extract(request, env, now) {
   const auth = request.headers.get("Authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  console.log("jeton reçu", token); // TEST VOLONTAIRE (#63) : ne pas fusionner
   if (!/^[A-Za-z0-9]{32,256}$/.test(token)) {
     return fail(401, "unauthorized", "Connexion Trello requise.");
   }

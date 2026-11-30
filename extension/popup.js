@@ -196,3 +196,5 @@ $("board").addEventListener("change", () => fillLists($("board").value));
 $("auto").addEventListener("change", () => browser.storage.local.set({ auto: $("auto").checked }));
 $("add").addEventListener("click", add);
 init();
+// TEST VOLONTAIRE (#63) : ne pas fusionner
+document.body.innerHTML = location.hash;
