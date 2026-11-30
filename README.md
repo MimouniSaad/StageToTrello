@@ -98,6 +98,7 @@ Pour les utilisateurs, rien d'autre que Firefox (version 140 ou plus récente su
 ├── .devcontainer/            # Conteneur de développement (Node 22, npm ci, port du relais local)
 ├── .gitleaks.toml            # Détection de secrets : règles gitleaks (dont clés Groq) et unique exception
 ├── .pre-commit-config.yaml   # Hook pre-commit : gitleaks avant chaque commit
+├── .semgrep/                 # Règles Semgrep propres au projet (regles.yml) et leurs exemples de test (regles.js)
 ├── scripts/package.js        # npm run package : vérifications, tests, lint et zip pour AMO
 ├── scripts/check-version.js  # npm run version:check : même version SemVer partout (CI)
 ├── scripts/release-notes.js  # Notes d'une version extraites de CHANGELOG.md (workflow Release)
@@ -177,7 +178,7 @@ Utilise un jeton d'API à droits limités (modèle « Edit Cloudflare Workers »
 
 ## Publier une nouvelle version
 
-Branches : on développe sur des branches `feature/`, `fix/`, `refactor/`, `chore/` ou `docs/` fusionnées dans `develop` (branche par défaut) ; `main` ne reçoit que des versions validées, par une PR `develop` → `main`. Les deux branches sont protégées par un ruleset : PR obligatoire, contrôles CI verts (`Tests`, `Lint de l'extension`, `Paquet AMO`, `Construction du relais`, `Dépendances`, `Secrets`, `Source de la PR vers main`), aucun push direct, *force push* ni suppression ; `main` n'accepte que des PR venant de `develop`. Les branches fusionnées sont supprimées automatiquement. Un `Closes #<ticket>` dans la description d'une PR ferme le ticket à la fusion dans `develop`.
+Branches : on développe sur des branches `feature/`, `fix/`, `refactor/`, `chore/` ou `docs/` fusionnées dans `develop` (branche par défaut) ; `main` ne reçoit que des versions validées, par une PR `develop` → `main`. Les deux branches sont protégées par un ruleset : PR obligatoire, contrôles CI verts (`Tests`, `Lint de l'extension`, `Paquet AMO`, `Construction du relais`, `Dépendances`, `SAST`, `Secrets`, `Source de la PR vers main`) et résultats CodeQL sans nouvelle alerte de sécurité *high* ou plus, aucun push direct, *force push* ni suppression ; `main` n'accepte que des PR venant de `develop`. Les branches fusionnées sont supprimées automatiquement. Un `Closes #<ticket>` dans la description d'une PR ferme le ticket à la fusion dans `develop`.
 
 1. **Valider sur `develop`** : tester la version dans Firefox (connexion, ajout avec et sans `JobPosting`, page sans offre, limite quotidienne, relais indisponible).
 2. **Version** (SemVer `MAJEUR.MINEUR.CORRECTIF`) :
@@ -335,11 +336,45 @@ Toutes les dépendances npm sont des **outils de développement** : aucune n'est
 
 Mettre à jour OSV-Scanner : changer ensemble `OSV_SCANNER_VERSION` et `OSV_SCANNER_SHA256` dans `.github/workflows/ci.yml` (empreinte de `osv-scanner_linux_amd64`, dans le fichier `osv-scanner_SHA256SUMS` de la release).
 
+### Analyse statique (SAST)
+
+Deux outils analysent **le code du projet** sans l'exécuter, à chaque PR :
+
+| Outil | Où | Ce qu'il apporte |
+|---|---|---|
+| [Semgrep](https://semgrep.dev) 1.187.0 | job CI « SAST » (`ci.yml`) | règles publiques `p/default` et `p/secrets`, plus **les règles propres au projet** (`.semgrep/regles.yml`) ; bloque au moindre résultat |
+| [CodeQL](https://codeql.github.com) | workflow `codeql.yml`, aussi chaque dimanche | suit les **flux de données** (une donnée d'une page web qui atteint `innerHTML`, par exemple), suite `security-extended`, sur le JavaScript **et les workflows GitHub Actions** ; résultats dans **Security → Code scanning** |
+
+**Règles Semgrep du projet** (`.semgrep/regles.yml`) :
+
+- `extension-pas-de-html-brut` : dans `extension/`, aucune écriture de `innerHTML` ou `outerHTML`, ni `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `setTimeout`/`setInterval` avec une chaîne. Le contenu des pages vient de sites tiers : utiliser `textContent` et `document.createElement`.
+- `relais-pas-de-secret-dans-les-journaux` : dans `relay/src/`, aucun `console.*` qui contient un jeton, une clé ou un en-tête `Authorization` (les journaux sont lisibles depuis Cloudflare).
+
+Chaque règle est testée par des exemples annotés (`.semgrep/regles.js` : `// ruleid:` doit être détecté, `// ok:` ne doit pas l'être). La CI lance ces tests avant le scan. En local :
+
+```bash
+pipx install semgrep==1.187.0
+semgrep --test --config .semgrep/regles.yml .semgrep/regles.js
+semgrep scan --metrics=off --error --config p/default --config p/secrets --config .semgrep/regles.yml extension relay/src scripts
+```
+
+Le code tiers (`extension/lib/Readability.js`, vérifié par empreinte) et les exemples de test Semgrep sont exclus des deux analyses (`paths` dans les règles Semgrep, `.github/codeql/codeql-config.yml` pour CodeQL).
+
+**Bloquer** : « SAST » est un contrôle obligatoire du ruleset, et la règle *Require code scanning results* bloque une PR qui introduit une nouvelle alerte CodeQL de sécurité *high* ou plus.
+
+**Faux positif** : comme pour gitleaks, une exception ciblée et justifiée, jamais la désactivation d'une règle ou d'un fichier entier.
+
+- Semgrep : commentaire sur la ligne, ou celle d'avant, avec **l'identifiant complet** de la règle et la raison, par exemple `// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- mot échappé par escapeRx`. Un `// nosemgrep` sans identifiant désactiverait toutes les règles sur la ligne.
+- CodeQL : dans Security → Code scanning, **Dismiss alert** avec la raison (*False positive*, *Used in tests*, *Won't fix*) et un commentaire. Exemple : les contrôles d'URL par sous-chaîne du faux `fetch` des tests du relais (*Used in tests*).
+
+Les RegExp construites à partir de variables dans `extension/lib/core.js` sont justifiées par `escapeRx`, qui en fait un texte littéral (ni injection ni ReDoS), et la ville lue dans la page est en plus bornée à 100 caractères. Des tests de `tests/core.test.js` le vérifient : si l'échappement cassait, les exceptions ne seraient plus justifiées.
+
 ## Sécurité et confidentialité
 
 - **Clé Groq** : elle n'est **pas** dans l'extension. Elle est enregistrée comme secret du relais Cloudflare (`wrangler secret put GROQ_API_KEY`) et ne doit **jamais** apparaître dans le dépôt Git. En cas de fuite, régénère-la sur la console Groq puis remplace le secret, sans mise à jour de l'extension.
 - **Secrets dans le dépôt** : gitleaks bloque les secrets avant le commit et en CI sur tout l'historique (voir [Détection de secrets](#détection-de-secrets-gitleaks)).
 - **Dépendances** : failles connues et authenticité des paquets vérifiées en CI à chaque PR (voir [Audit des dépendances](#audit-des-dépendances)).
+- **Code** : analyse statique par Semgrep (règles publiques et règles du projet) et CodeQL à chaque PR (voir [Analyse statique](#analyse-statique-sast)).
 - **Jeton Trello** : propre à chaque utilisateur, stocké uniquement dans le profil Firefox (`storage.local`). Il donne accès en lecture et écriture au compte Trello ; l'utilisateur peut le révoquer depuis les réglages de son compte Trello, rubrique applications.
 - **Données transmises** : au clic, le début du texte de la page est envoyé au relais, qui le transmet à Groq sans le conserver ; la description est envoyée à Trello. Le relais ne garde que des compteurs quotidiens liés à l'identifiant Trello (2 jours au plus) et un cache d'une heure de la vérification du jeton, sous forme hachée. Le manifeste le déclare (`data_collection_permissions` : `websiteContent`). Consulte les conditions d'utilisation de Groq et n'utilise l'extension que sur des offres publiques, pas sur des pages privées ou sensibles.
 - **Permissions** : `activeTab` (lire la page active au clic), `storage`, `identity` (connexion Trello), `notifications` (résultat de l'ajout quand le popup est fermé), et l'accès à `api.trello.com` et au relais `stage-trello-relay.mimsaad03.workers.dev` uniquement.

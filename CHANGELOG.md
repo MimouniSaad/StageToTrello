@@ -16,6 +16,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Numérotation
 - Wrangler figé à une version exacte dans `package-lock.json` (avec son empreinte) ; la CI refuse d'en télécharger une autre version (`npx --no-install`) (#114).
 - Détection de secrets avec gitleaks 8.30.1 : hook pre-commit qui refuse le commit, job CI « Secrets » sur tout l'historique (binaire à empreinte SHA-256 vérifiée), règle dédiée aux clés Groq et unique exception commentée pour la clé publique Trello (#62).
 - Audit des dépendances en CI (job « Dépendances ») : `npm audit` bloquant à partir de *high*, vérification des signatures et attestations du registre npm, OSV-Scanner 2.7.1 (binaire à empreinte SHA-256 vérifiée) ; Readability déclaré en dépendance de développement et copie embarquée vérifiée par empreinte (#64).
+- Analyse statique (SAST) : job CI « SAST » avec Semgrep 1.187.0 (règles publiques `p/default` et `p/secrets`, et deux règles propres au projet, testées : pas de HTML brut ni de code dynamique dans l'extension, pas de secret dans les journaux du relais) ; CodeQL (`security-extended`) sur le JavaScript et les workflows, bloquant pour les nouvelles alertes *high* ou plus (#63).
+- Expressions régulières : `parseLlm` utilise des expressions fixes ; la ville lue dans le JSON-LD de la page est bornée à 100 caractères avant d'être échappée (#63).
 
 ## [3.1.0] - 2026-11-21
 
