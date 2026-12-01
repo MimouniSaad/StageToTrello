@@ -108,8 +108,29 @@ jobs:
           curl -sSfLO "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/${file}"
           echo "${OSV_SCANNER_SHA256}  ${file}" | sha256sum -c -
           chmod +x "$file"
-      - name: OSV-Scanner sur package-lock.json
-        run: ./osv-scanner_linux_amd64 scan source --lockfile package-lock.json
+      # Même seuil que npm audit : bloque à partir de high (score CVSS ≥ 7).
+      # Les failles moins graves restent affichées dans le rapport, sans bloquer.
+      - name: OSV-Scanner sur package-lock.json (bloque à partir de high, CVSS ≥ 7)
+        run: |
+          set +e
+          ./osv-scanner_linux_amd64 scan source --lockfile package-lock.json --format json --output osv.json
+          code=$?
+          set -e
+          # 0 = rien trouvé, 1 = failles trouvées (tri par gravité ci-dessous) ;
+          # au-delà, c'est une erreur de l'outil : on échoue pour ne pas la masquer.
+          if [ "$code" -gt 1 ]; then
+            echo "::error::OSV-Scanner a échoué (code $code)."
+            exit "$code"
+          fi
+          # Rapport lisible : chaque paquet touché et le score de ses failles
+          jq -r '.results[]?.packages[]? | "\(.package.name) \(.package.version) : CVSS \([.groups[]?.max_severity | if . == "" then "inconnu" else . end] | join(", "))"' osv.json
+          # Score le plus élevé (les failles sans score sont ignorées)
+          max=$(jq '[.results[]?.packages[]?.groups[]?.max_severity | select(. != null and . != "") | tonumber] | max // 0' osv.json)
+          echo "Score CVSS le plus élevé : $max"
+          if awk "BEGIN { exit !($max >= 7.0) }"; then
+            echo "::error::Faille de gravité high ou critical (CVSS $max) : voir le rapport ci-dessus."
+            exit 1
+          fi
 
   sast:
     name: SAST
