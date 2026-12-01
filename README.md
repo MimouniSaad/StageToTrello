@@ -311,7 +311,7 @@ Le job CI « Dépendances » cherche les failles connues dans **toutes** les dé
 |---|---|
 | `npm audit --audit-level=high` | compare chaque paquet à la base d'avis de GitHub ; **bloque** à partir d'une gravité *high* |
 | `npm audit signatures` | vérifie que chaque paquet installé est bien celui publié sur le registre npm (signatures), et les attestations de provenance quand elles existent |
-| OSV-Scanner 2.7.1 | compare `package-lock.json` à la base [OSV](https://osv.dev) (avis GitHub, autres sources et paquets malveillants connus) ; bloque à la moindre vulnérabilité trouvée |
+| OSV-Scanner 2.7.1 | compare `package-lock.json` à la base [OSV](https://osv.dev) (avis GitHub, autres sources et paquets malveillants connus) ; **bloque à partir de *high* (score CVSS ≥ 7)**, comme `npm audit` ; les failles moins graves sont affichées dans le rapport sans bloquer |
 
 En local :
 
