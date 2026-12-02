@@ -211,7 +211,9 @@ Branches : on développe sur des branches `feature/`, `fix/`, `refactor/`, `chor
    L'étiquette déclenche le workflow **Release** (`.github/workflows/release.yml`), qui :
    - vérifie que l'étiquette correspond à la version du manifeste (`v3.1.0` ↔ `3.1.0`) et qu'elle est sur un commit de `main` ;
    - relance `npm run version:check` et `npm run package` ;
-   - crée la **GitHub Release** « StageToTrello <version> » avec le zip et les notes de la section correspondante de `CHANGELOG.md` (`scripts/release-notes.js`).
+   - calcule l'empreinte SHA-256 du zip (`SHA256SUMS`) ;
+   - signe une **attestation de provenance** du zip (SLSA, avec `actions/attest`), puis la vérifie avec `gh attestation verify` : si la vérification échoue, aucune release n'est créée ;
+   - crée la **GitHub Release** « StageToTrello <version> » avec le zip, `SHA256SUMS` et les notes de la section correspondante de `CHANGELOG.md` (`scripts/release-notes.js`).
 
    C'est ce zip, construit et vérifié par la CI, qu'on envoie ensuite sur AMO (étape 5) si `extension/` a changé.
 
@@ -369,12 +371,39 @@ Le code tiers (`extension/lib/Readability.js`, vérifié par empreinte) et les e
 
 Les RegExp construites à partir de variables dans `extension/lib/core.js` sont justifiées par `escapeRx`, qui en fait un texte littéral (ni injection ni ReDoS), et la ville lue dans la page est en plus bornée à 100 caractères. Des tests de `tests/core.test.js` le vérifient : si l'échappement cassait, les exceptions ne seraient plus justifiées.
 
+### Intégrité des versions publiées (SLSA)
+
+Chaque GitHub Release est accompagnée de deux preuves, produites par le workflow **Release** :
+
+| Preuve | Ce qu'elle garantit | Comment |
+|---|---|---|
+| `SHA256SUMS` | **Intégrité** : le zip téléchargé est identique à celui publié | empreinte SHA-256 calculée par la CI, jointe à la release |
+| Attestation de provenance | **Origine** : le zip a été construit par le workflow `release.yml` de ce dépôt, à partir du commit de l'étiquette, sur un runner GitHub | provenance [SLSA](https://slsa.dev/spec/v1.0/provenance) signée **sans clé** par [Sigstore](https://www.sigstore.dev/) avec le jeton OIDC du workflow, inscrite dans le journal public de transparence ; visible dans l'onglet **Actions → Attestations** |
+
+Cela correspond au niveau **SLSA Build L2** (provenance signée par une plateforme de build hébergée). Le niveau L3, qui exige un build isolé du job qui signe, n'est pas visé.
+
+**Vérifier un paquet** téléchargé depuis la page [Releases](https://github.com/MimouniSaad/StageToTrello/releases) (le zip et `SHA256SUMS` dans le même dossier) :
+
+```bash
+sha256sum -c SHA256SUMS
+gh attestation verify stagetotrello-<version>.zip \
+  --repo MimouniSaad/StageToTrello \
+  --signer-workflow MimouniSaad/StageToTrello/.github/workflows/release.yml
+```
+
+La première commande doit afficher `OK`, la seconde `Verification succeeded!`. Un échec signifie que le fichier a été modifié, ou qu'il ne vient pas du workflow de ce dépôt : ne l'installe pas.
+
+**Version installée depuis AMO** : Mozilla **re-signe** chaque version publiée sur addons.mozilla.org. Le fichier `.xpi` installé est donc différent du zip et ses empreintes ne correspondent pas : c'est normal. L'attestation porte sur le zip de la GitHub Release, c'est-à-dire sur le paquet envoyé à Mozilla.
+
+**Points de vigilance** : l'action `actions/attest` est épinglée par SHA de commit (le job peut écrire dans le dépôt et signer), et les permissions `id-token: write` et `attestations: write` ne sont accordées qu'au job de release.
+
 ## Sécurité et confidentialité
 
 - **Clé Groq** : elle n'est **pas** dans l'extension. Elle est enregistrée comme secret du relais Cloudflare (`wrangler secret put GROQ_API_KEY`) et ne doit **jamais** apparaître dans le dépôt Git. En cas de fuite, régénère-la sur la console Groq puis remplace le secret, sans mise à jour de l'extension.
 - **Secrets dans le dépôt** : gitleaks bloque les secrets avant le commit et en CI sur tout l'historique (voir [Détection de secrets](#détection-de-secrets-gitleaks)).
 - **Dépendances** : failles connues et authenticité des paquets vérifiées en CI à chaque PR (voir [Audit des dépendances](#audit-des-dépendances)).
 - **Code** : analyse statique par Semgrep (règles publiques et règles du projet) et CodeQL à chaque PR (voir [Analyse statique](#analyse-statique-sast)).
+- **Versions publiées** : chaque release fournit l'empreinte SHA-256 du paquet et une attestation de provenance SLSA signée, vérifiables par tous (voir [Intégrité des versions publiées](#intégrité-des-versions-publiées-slsa)).
 - **Jeton Trello** : propre à chaque utilisateur, stocké uniquement dans le profil Firefox (`storage.local`). Il donne accès en lecture et écriture au compte Trello ; l'utilisateur peut le révoquer depuis les réglages de son compte Trello, rubrique applications.
 - **Données transmises** : au clic, le début du texte de la page est envoyé au relais, qui le transmet à Groq sans le conserver ; la description est envoyée à Trello. Le relais ne garde que des compteurs quotidiens liés à l'identifiant Trello (2 jours au plus) et un cache d'une heure de la vérification du jeton, sous forme hachée. Le manifeste le déclare (`data_collection_permissions` : `websiteContent`). Consulte les conditions d'utilisation de Groq et n'utilise l'extension que sur des offres publiques, pas sur des pages privées ou sensibles.
 - **Permissions** : `activeTab` (lire la page active au clic), `storage`, `identity` (connexion Trello), `notifications` (résultat de l'ajout quand le popup est fermé), et l'accès à `api.trello.com` et au relais `stage-trello-relay.mimsaad03.workers.dev` uniquement.
