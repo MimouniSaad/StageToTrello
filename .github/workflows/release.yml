@@ -1,7 +1,8 @@
 name: Release
 
 # Une étiquette v<version> poussée sur un commit de main crée la GitHub Release,
-# avec le paquet de l'extension et les notes tirées de CHANGELOG.md.
+# avec le paquet de l'extension, son empreinte SHA-256, son attestation de
+# provenance (SLSA) et les notes tirées de CHANGELOG.md.
 on:
   push:
     tags: ["v*"]
@@ -15,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # nécessaire pour créer la release, et seulement dans ce job
+      id-token: write # jeton OIDC : identité du workflow pour la signature Sigstore
+      attestations: write # enregistrer l'attestation de provenance du paquet
     steps:
       - uses: actions/checkout@v7
         with:
@@ -47,6 +50,31 @@ jobs:
       - name: Notes de version depuis CHANGELOG.md
         run: node scripts/release-notes.js "$VERSION" > release-notes.md
 
+      # Le fichier ne contient que le nom du zip (sans dossier) : l'utilisateur
+      # vérifie avec « sha256sum -c SHA256SUMS », le zip à côté du fichier.
+      - name: Empreinte SHA-256 du paquet
+        working-directory: web-ext-artifacts
+        run: |
+          sha256sum "stagetotrello-$VERSION.zip" > SHA256SUMS
+          cat SHA256SUMS
+
+      # Provenance SLSA signée sans clé (Sigstore, via le jeton OIDC du workflow),
+      # pour le zip seulement. Action épinglée par SHA : ce job peut écrire et signer.
+      - name: Attestation de provenance du paquet
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: "web-ext-artifacts/stagetotrello-${{ env.VERSION }}.zip"
+
+      # Même vérification que celle d'un utilisateur : sans attestation valide,
+      # signée par ce workflow, la release n'est pas créée.
+      - name: Vérifier l'attestation de provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "web-ext-artifacts/stagetotrello-$VERSION.zip" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+
       - name: Créer la release GitHub
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,6 +82,7 @@ jobs:
         run: |
           gh release create "$TAG" \
             "web-ext-artifacts/stagetotrello-$VERSION.zip" \
+            web-ext-artifacts/SHA256SUMS \
             --title "StageToTrello $VERSION" \
             --notes-file release-notes.md \
             --verify-tag
