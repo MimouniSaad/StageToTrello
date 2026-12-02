@@ -1,7 +1,7 @@
 name: Release
 
 # Une étiquette v<version> poussée sur un commit de main crée la GitHub Release,
-# avec le paquet de l'extension et les notes tirées de CHANGELOG.md.
+# avec le paquet de l'extension, son empreinte SHA-256 et les notes tirées de CHANGELOG.md.
 on:
   push:
     tags: ["v*"]
@@ -47,6 +47,14 @@ jobs:
       - name: Notes de version depuis CHANGELOG.md
         run: node scripts/release-notes.js "$VERSION" > release-notes.md
 
+      # Le fichier ne contient que le nom du zip (sans dossier) : l'utilisateur
+      # vérifie avec « sha256sum -c SHA256SUMS », le zip à côté du fichier.
+      - name: Empreinte SHA-256 du paquet
+        working-directory: web-ext-artifacts
+        run: |
+          sha256sum "stagetotrello-$VERSION.zip" > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Créer la release GitHub
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,6 +62,7 @@ jobs:
         run: |
           gh release create "$TAG" \
             "web-ext-artifacts/stagetotrello-$VERSION.zip" \
+            web-ext-artifacts/SHA256SUMS \
             --title "StageToTrello $VERSION" \
             --notes-file release-notes.md \
             --verify-tag
