@@ -98,7 +98,25 @@ const AddOffer = (() => {
     }
   }
 
-  return { run };
+  // Remplace la copie locale du compteur par celle du relais (#120).
+  // isBusy() : un ajout en cours écrira lui-même un compteur plus récent, on ne l'écrase pas.
+  // Renvoie le compteur, ou null (pas de jeton, réseau, relais en erreur) : la copie locale reste.
+  async function syncUsage({ browser, config, fetchFn, isBusy = () => false }) {
+    const store = browser.storage.local;
+    const { trelloToken: token } = await store.get("trelloToken");
+    if (!token) return null;
+    let usage;
+    try {
+      usage = await R.usage({ relayUrl: config.RELAY_URL, token, fetchFn });
+    } catch {
+      return null;
+    }
+    if (isBusy()) return null;
+    await store.set({ [Q.STORAGE_KEY]: Q.fromServer(usage) });
+    return usage;
+  }
+
+  return { run, syncUsage };
 })();
 
 if (typeof module === "object") module.exports = AddOffer;

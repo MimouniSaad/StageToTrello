@@ -21,7 +21,7 @@ export function nextReset(now) {
 const json = (status, payload) =>
   new Response(JSON.stringify(payload), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8" },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
   });
 const fail = (status, code, message, extra = {}) =>
   json(status, { ok: false, code, error: message, ...extra });
@@ -124,22 +124,42 @@ async function callGroq(prompt, env) {
   return { busy: true, retryAfter: retryAfter || 30 };
 }
 
-async function extract(request, env, now) {
+// Vérifie le jeton Trello : renvoie l'ID du membre, ou une réponse d'erreur (401, 502).
+async function authenticate(request, env) {
   const auth = request.headers.get("Authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!/^[A-Za-z0-9]{32,256}$/.test(token)) {
-    return fail(401, "unauthorized", "Connexion Trello requise.");
+    return { error: fail(401, "unauthorized", "Connexion Trello requise.") };
   }
-
   let member;
   try {
     member = await trelloMember(token, env);
   } catch {
-    return fail(502, "trello_unreachable", "Trello injoignable, réessaie dans un instant.");
+    return {
+      error: fail(502, "trello_unreachable", "Trello injoignable, réessaie dans un instant."),
+    };
   }
-  if (!member) return fail(401, "unauthorized", "Session Trello expirée, reconnecte-toi.");
+  if (!member)
+    return { error: fail(401, "unauthorized", "Session Trello expirée, reconnecte-toi.") };
+  return { member };
+}
 
-  const limit = parseInt(env.DAILY_LIMIT, 10) || 40;
+const dailyLimit = (env) => parseInt(env.DAILY_LIMIT, 10) || 40;
+
+// Compteur du jour, sans appel à Groq et sans rien compter : l'extension l'affiche
+// à l'ouverture du popup. Coût : deux lectures KV (jeton en cache, compteur), aucune écriture.
+async function usage(request, env, now) {
+  const { member, error } = await authenticate(request, env);
+  if (error) return error;
+  const used = parseInt(await env.USAGE.get(`use:${member}:${dayKey(now)}`), 10) || 0;
+  return json(200, { ok: true, used, limit: dailyLimit(env), resetAt: nextReset(now) });
+}
+
+async function extract(request, env, now) {
+  const { member, error } = await authenticate(request, env);
+  if (error) return error;
+
+  const limit = dailyLimit(env);
   const freeMisses = parseInt(env.FREE_MISSES, 10) || 20;
   const resetAt = nextReset(now);
   const usageKey = `use:${member}:${dayKey(now)}`;
@@ -198,9 +218,15 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/" && request.method === "GET") return json(200, { ok: true });
-    if (pathname === "/extract" && request.method === "POST") {
+    const route =
+      pathname === "/extract" && request.method === "POST"
+        ? extract
+        : pathname === "/usage" && request.method === "GET"
+          ? usage
+          : null;
+    if (route) {
       try {
-        return await extract(request, env, Date.now());
+        return await route(request, env, Date.now());
       } catch (e) {
         console.error(`Erreur interne : ${e && e.name}`);
         return fail(500, "internal", "Erreur interne du relais.");

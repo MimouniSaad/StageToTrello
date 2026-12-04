@@ -32,6 +32,12 @@ function makeEnv(extra = {}) {
 const groqOk = (content = "FOUND: yes\nCOMPANY: Capgemini\nTITLE: Ingénieur GRC\nLABELS: Cloud") =>
   new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
 
+// Compare l'hôte exact (et HTTPS) : un simple startsWith accepterait api.groq.com.exemple.fr.
+const isHost = (url, host) => {
+  const u = new URL(String(url));
+  return u.protocol === "https:" && u.hostname === host;
+};
+
 // Remplace fetch : routes Trello et Groq, avec journal des appels.
 function mockFetch({
   trello = () => new Response(JSON.stringify({ id: MEMBER }), { status: 200 }),
@@ -40,8 +46,8 @@ function mockFetch({
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), init });
-    if (String(url).startsWith("https://api.trello.com")) return trello(url, init);
-    if (String(url).startsWith("https://api.groq.com")) return groq(JSON.parse(init.body));
+    if (isHost(url, "api.trello.com")) return trello(url, init);
+    if (isHost(url, "api.groq.com")) return groq(JSON.parse(init.body));
     throw new Error(`URL inattendue ${url}`);
   };
   return calls;
@@ -111,7 +117,7 @@ test("analyse réussie : contenu, modèle, compteur, et jeton jamais stocké en 
     assert.ok(!k.includes(TOKEN) && !String(v).includes(TOKEN), "jeton stocké en clair");
   }
   // Le prompt est construit par le serveur avec les paramètres fixés
-  const groqCall = calls.find((c) => c.url.startsWith("https://api.groq.com"));
+  const groqCall = calls.find((c) => isHost(c.url, "api.groq.com"));
   const sent = JSON.parse(groqCall.init.body);
   assert.equal(sent.max_tokens, 600);
   assert.equal(sent.temperature, 0);
@@ -126,7 +132,7 @@ test("le jeton vérifié est mis en cache : un seul appel à Trello pour deux an
   const env = makeEnv();
   await worker.fetch(req("/extract"), env);
   await worker.fetch(req("/extract"), env);
-  assert.equal(calls.filter((c) => c.url.startsWith("https://api.trello.com")).length, 1);
+  assert.equal(calls.filter((c) => isHost(c.url, "api.trello.com")).length, 1);
 });
 
 test("limite quotidienne : 429 avec resetAt, sans appel à Groq", async () => {
@@ -141,10 +147,7 @@ test("limite quotidienne : 429 avec resetAt, sans appel à Groq", async () => {
   assert.equal(data.code, "daily_limit");
   assert.equal(data.used, 2);
   assert.equal(data.resetAt, nextReset(Date.now()));
-  assert.equal(
-    calls.slice(before).filter((c) => c.url.startsWith("https://api.groq.com")).length,
-    0,
-  );
+  assert.equal(calls.slice(before).filter((c) => isHost(c.url, "api.groq.com")).length, 0);
 });
 
 const groqMiss = () => groqOk("FOUND: no\nCOMPANY: \nTITLE: \nLABELS: ");
@@ -333,4 +336,50 @@ test("erreur inattendue : 500 générique, sans détail", async () => {
   } finally {
     console.error = errorLog;
   }
+});
+
+test("GET /usage : compteur du jour sans appel à Groq ni écriture (#120)", async () => {
+  const calls = mockFetch();
+  const env = makeEnv();
+  const now = Date.now();
+  env.USAGE.store.set(`use:${MEMBER}:${dayKey(now)}`, "7");
+  env.USAGE.store.set(`use:${MEMBER}:2000-01-01`, "39"); // un autre jour ne compte pas
+  const before = new Map(env.USAGE.store);
+  const r = await worker.fetch(req("/usage", { method: "GET" }), env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await r.json(), { ok: true, used: 7, limit: 40, resetAt: nextReset(now) });
+  assert.ok(!calls.some((c) => isHost(c.url, "api.groq.com")));
+  // Seule écriture : le jeton vérifié mis en cache ; aucun compteur modifié
+  for (const [k, v] of before) assert.equal(env.USAGE.store.get(k), v);
+  assert.deepEqual(
+    [...env.USAGE.store.keys()].filter((k) => !before.has(k)).map((k) => k.slice(0, 4)),
+    ["tok:"],
+  );
+});
+
+test("GET /usage : 0 sans compteur, limite réglable, jeton en cache", async () => {
+  const calls = mockFetch();
+  const env = makeEnv({ DAILY_LIMIT: "10" });
+  const data = await (await worker.fetch(req("/usage", { method: "GET" }), env)).json();
+  assert.equal(data.used, 0);
+  assert.equal(data.limit, 10);
+  await worker.fetch(req("/usage", { method: "GET" }), env);
+  await worker.fetch(req("/extract"), env);
+  assert.equal(calls.filter((c) => isHost(c.url, "api.trello.com")).length, 1);
+});
+
+test("GET /usage : mêmes erreurs d'authentification que /extract", async () => {
+  mockFetch();
+  const env = makeEnv();
+  const get = (o) => worker.fetch(req("/usage", { method: "GET", ...o }), env);
+  assert.equal((await get({ token: null })).status, 401);
+  assert.equal((await get({ token: "abc" })).status, 401);
+  mockFetch({ trello: () => new Response("invalid token", { status: 401 }) });
+  assert.equal((await get({ token: "b".repeat(64) })).status, 401);
+  mockFetch({ trello: () => new Response("", { status: 500 }) });
+  const r = await get({ token: "c".repeat(64) });
+  assert.equal(r.status, 502);
+  assert.equal((await r.json()).code, "trello_unreachable");
+  assert.equal((await worker.fetch(req("/usage"), env)).status, 404); // POST
 });

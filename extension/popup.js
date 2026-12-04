@@ -31,6 +31,17 @@ async function renderQuota() {
   return st;
 }
 
+// Compteur du relais, partagé entre toutes les installations du compte (#120) :
+// remplace la copie locale dès qu'il arrive ; en cas d'erreur, la copie locale reste.
+async function syncQuota() {
+  try {
+    const usage = await browser.runtime.sendMessage({ type: "usage" });
+    if (usage && !busy) await renderQuota();
+  } catch {
+    /* relais injoignable : la copie locale suffit */
+  }
+}
+
 // Bandeau d'état : l'icône (✓, !, ⏳) vient du style selon la classe ok / err / (info).
 function setStatus(text, cls = "") {
   const el = $("status");
@@ -172,7 +183,8 @@ async function init() {
       busy = true;
       setStatus("Création de la carte…");
     }
-    const st = await renderQuota();
+    const st = await renderQuota(); // copie locale, tout de suite
+    syncQuota();
 
     if (saved.auto && target.list && !st.blocked && !adding) add();
   } catch (e) {

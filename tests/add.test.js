@@ -204,3 +204,54 @@ test("page illisible : message clair", async () => {
   const r = await run(b, makeFetch({ relay: ok("") }));
   assert.deepEqual(r, { ok: false, code: "error", error: "Impossible de lire cette page." });
 });
+
+// ---------- syncUsage (#120) ----------
+const usageFetch = (status, payload) => {
+  const calls = [];
+  const fetchFn = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    if (payload instanceof Error) throw payload;
+    return new Response(JSON.stringify(payload), { status });
+  };
+  return { fetchFn, calls };
+};
+const sync = (b, f, extra = {}) =>
+  AddOffer.syncUsage({ browser: b.browser, config, fetchFn: f.fetchFn, ...extra });
+
+test("syncUsage : la copie locale est remplacée par le compteur du relais", async () => {
+  // Copie locale à 0 ; 7 analyses faites depuis une autre installation
+  const b = makeBrowser({ usage: Quota.fromServer({ used: 0, limit: 40, resetAt: RESET }) });
+  const f = usageFetch(200, { ok: true, used: 7, limit: 40, resetAt: RESET });
+  assert.deepEqual(await sync(b, f), { used: 7, limit: 40, resetAt: RESET });
+  assert.deepEqual(b.store.usage, { day: "2026-11-18", count: 7, limit: 40 });
+  assert.equal(f.calls[0].url, "https://relay.test/usage");
+  assert.equal(f.calls[0].init.headers.Authorization, "Bearer TOK");
+});
+
+test("syncUsage : erreur réseau ou du relais, la copie locale reste", async () => {
+  const local = Quota.fromServer({ used: 3, limit: 40, resetAt: RESET });
+  for (const f of [
+    usageFetch(0, new TypeError("NetworkError")),
+    usageFetch(502, { ok: false, code: "trello_unreachable", error: "x" }),
+    usageFetch(401, { ok: false, code: "unauthorized", error: "x" }),
+  ]) {
+    const b = makeBrowser({ usage: local });
+    assert.equal(await sync(b, f), null);
+    assert.deepEqual(b.store.usage, local);
+  }
+});
+
+test("syncUsage : sans jeton, aucune requête", async () => {
+  const b = makeBrowser();
+  delete b.store.trelloToken;
+  const f = usageFetch(200, { ok: true, used: 7, limit: 40, resetAt: RESET });
+  assert.equal(await sync(b, f), null);
+  assert.equal(f.calls.length, 0);
+});
+
+test("syncUsage : un ajout en cours n'est pas écrasé par un compteur plus ancien", async () => {
+  const b = makeBrowser();
+  const f = usageFetch(200, { ok: true, used: 7, limit: 40, resetAt: RESET });
+  assert.equal(await sync(b, f, { isBusy: () => true }), null);
+  assert.equal(b.store.usage, undefined);
+});

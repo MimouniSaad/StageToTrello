@@ -14,6 +14,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Numérotation
 - Politique de confidentialité : mention du compteur de pages sans offre conservé par le relais (#118).
 
 ### Corrigé
+- Compteur d'analyses du popup : à l'ouverture, la copie locale s'affiche puis est remplacée par le compteur du relais (nouvelle route `GET /usage`, sans appel à Groq ni rien compté), partagé entre toutes les installations du compte ; en cas d'erreur réseau, la copie locale reste. Politique de confidentialité mise à jour : le jeton Trello est aussi envoyé au relais à l'ouverture du popup (#120).
 - Description des cartes : une description JobPosting « à plat » (sans titres, listes ni paragraphes, comme chez Capgemini) est remplacée par l'article de la page s'il est structuré ; elle reste utilisée quand la page est pauvre (#126).
 
 ### Sécurité
