@@ -88,5 +88,9 @@ browser.runtime.onMessage.addListener((msg) => {
   if (msg.type === "connect") return connectTrello();
   if (msg.type === "add") return addOffer(msg);
   if (msg.type === "status") return Promise.resolve({ adding });
+  if (msg.type === "usage") {
+    if (adding) return Promise.resolve(null);
+    return AddOffer.syncUsage({ browser, config: CONFIG, isBusy: () => adding });
+  }
   return undefined;
 });

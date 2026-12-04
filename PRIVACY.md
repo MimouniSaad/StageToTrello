@@ -21,7 +21,7 @@ Au clic, l'extension lit dans l'onglet actif : l'adresse de la page, son titre, 
 - **Sinon**, ces éléments et les noms des étiquettes de ton tableau sont envoyés au relais StageToTrello, qui les transmet à Groq pour déterminer l'entreprise, l'intitulé et les étiquettes. Le relais ne les enregistre pas.
 
 ### 2. Compte Trello
-- **Jeton Trello** : obtenu quand tu cliques sur « Connecter Trello » et autorises l'application sur la page officielle de Trello. Il donne accès en lecture et écriture à ton compte Trello, pour lister tes tableaux et créer les cartes. Il est stocké **uniquement dans ton profil Firefox**. Il est aussi envoyé au relais à chaque analyse, qui s'en sert seulement pour vérifier auprès de Trello que la demande vient d'un utilisateur connecté.
+- **Jeton Trello** : obtenu quand tu cliques sur « Connecter Trello » et autorises l'application sur la page officielle de Trello. Il donne accès en lecture et écriture à ton compte Trello, pour lister tes tableaux et créer les cartes. Il est stocké **uniquement dans ton profil Firefox**. Il est aussi envoyé au relais à chaque analyse et à l'ouverture du popup (pour afficher le nombre d'analyses restantes du jour) ; le relais s'en sert seulement pour vérifier auprès de Trello que la demande vient d'un utilisateur connecté.
 - **Carte créée** : titre « Entreprise - Poste », description de l'offre, lien de l'offre et étiquettes, dans la liste que tu as choisie.
 
 ### 3. Données conservées

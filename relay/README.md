@@ -30,6 +30,10 @@ Adresse : `https://stage-trello-relay.mimsaad03.workers.dev`
 | 502 | `trello_unreachable` | Trello injoignable |
 | 503 | `groq_busy` | Tous les modèles sont indisponibles ou le quota Groq du jour est épuisé ; `retryAfter` en secondes |
 
+`GET /usage` avec `Authorization: Bearer <jeton Trello>` renvoie le compteur du jour, partagé entre toutes les installations du compte : `{ ok, used, limit, resetAt }`. Aucun appel à Groq, rien n'est compté ; coût : deux lectures KV (jeton en cache, compteur), aucune écriture hors mise en cache du jeton. Erreurs : `401 unauthorized`, `502 trello_unreachable`, comme `/extract`. L'extension l'appelle à l'ouverture du popup.
+
+Les réponses portent `Cache-Control: no-store`.
+
 `GET /` répond `{"ok":true}`.
 
 Champs bornés : URL 2 000 caractères, titre 500, site 200, texte 10 000, 50 étiquettes de 60 caractères au plus.

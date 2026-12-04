@@ -106,3 +106,33 @@ test("usageOf ignore une réponse sans compteur", () => {
   assert.equal(Relay.usageOf({ ok: true }), null);
   assert.equal(Relay.usageOf(null), null);
 });
+
+test("usage : GET /usage avec le jeton, compteur renvoyé (#120)", async () => {
+  let call;
+  const usage = { used: 7, limit: 40, resetAt: Date.UTC(2026, 10, 19) };
+  const fetchFn = async (url, init) => {
+    call = { url, init };
+    return new Response(JSON.stringify({ ok: true, ...usage }), { status: 200 });
+  };
+  assert.deepEqual(await Relay.usage(opts(fetchFn)), usage);
+  assert.equal(call.url, "https://relay.test/usage");
+  assert.equal(call.init.method, "GET");
+  assert.equal(call.init.headers.Authorization, "Bearer TOK");
+  assert.equal(call.init.body, undefined);
+});
+
+test("usage : erreurs du relais, réseau ou réponse sans compteur", async () => {
+  await assert.rejects(
+    Relay.usage(opts(reply(401, { ok: false, code: "unauthorized", error: "Expirée" }))),
+    (e) => e.status === 401 && e.code === "unauthorized",
+  );
+  await assert.rejects(
+    Relay.usage(
+      opts(async () => {
+        throw new TypeError("NetworkError");
+      }),
+    ),
+    (e) => e.code === "unreachable",
+  );
+  await assert.rejects(Relay.usage(opts(reply(200, { ok: true }))), Relay.RelayError);
+});
