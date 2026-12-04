@@ -13,6 +13,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Numérotation
 - OSV-Scanner bloque désormais à partir d'une gravité *high* (score CVSS ≥ 7), comme `npm audit` : un seul seuil pour les deux outils ; les failles moins graves restent affichées dans le rapport (#67).
 - Politique de confidentialité : mention du compteur de pages sans offre conservé par le relais (#118).
 
+### Corrigé
+- Description des cartes : une description JobPosting « à plat » (sans titres, listes ni paragraphes, comme chez Capgemini) est remplacée par l'article de la page s'il est structuré ; elle reste utilisée quand la page est pauvre (#126).
+
 ### Sécurité
 - Wrangler figé à une version exacte dans `package-lock.json` (avec son empreinte) ; la CI refuse d'en télécharger une autre version (`npx --no-install`) (#114).
 - Détection de secrets avec gitleaks 8.30.1 : hook pre-commit qui refuse le commit, job CI « Secrets » sur tout l'historique (binaire à empreinte SHA-256 vérifiée), règle dédiée aux clés Groq et unique exception commentée pour la clé publique Trello (#62).
