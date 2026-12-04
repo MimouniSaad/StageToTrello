@@ -32,6 +32,12 @@ function makeEnv(extra = {}) {
 const groqOk = (content = "FOUND: yes\nCOMPANY: Capgemini\nTITLE: Ingénieur GRC\nLABELS: Cloud") =>
   new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
 
+// Compare l'hôte exact (et HTTPS) : un simple startsWith accepterait api.groq.com.exemple.fr.
+const isHost = (url, host) => {
+  const u = new URL(String(url));
+  return u.protocol === "https:" && u.hostname === host;
+};
+
 // Remplace fetch : routes Trello et Groq, avec journal des appels.
 function mockFetch({
   trello = () => new Response(JSON.stringify({ id: MEMBER }), { status: 200 }),
@@ -40,8 +46,8 @@ function mockFetch({
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), init });
-    if (String(url).startsWith("https://api.trello.com")) return trello(url, init);
-    if (String(url).startsWith("https://api.groq.com")) return groq(JSON.parse(init.body));
+    if (isHost(url, "api.trello.com")) return trello(url, init);
+    if (isHost(url, "api.groq.com")) return groq(JSON.parse(init.body));
     throw new Error(`URL inattendue ${url}`);
   };
   return calls;
@@ -111,7 +117,7 @@ test("analyse réussie : contenu, modèle, compteur, et jeton jamais stocké en 
     assert.ok(!k.includes(TOKEN) && !String(v).includes(TOKEN), "jeton stocké en clair");
   }
   // Le prompt est construit par le serveur avec les paramètres fixés
-  const groqCall = calls.find((c) => c.url.startsWith("https://api.groq.com"));
+  const groqCall = calls.find((c) => isHost(c.url, "api.groq.com"));
   const sent = JSON.parse(groqCall.init.body);
   assert.equal(sent.max_tokens, 600);
   assert.equal(sent.temperature, 0);
@@ -126,7 +132,7 @@ test("le jeton vérifié est mis en cache : un seul appel à Trello pour deux an
   const env = makeEnv();
   await worker.fetch(req("/extract"), env);
   await worker.fetch(req("/extract"), env);
-  assert.equal(calls.filter((c) => c.url.startsWith("https://api.trello.com")).length, 1);
+  assert.equal(calls.filter((c) => isHost(c.url, "api.trello.com")).length, 1);
 });
 
 test("limite quotidienne : 429 avec resetAt, sans appel à Groq", async () => {
@@ -141,10 +147,7 @@ test("limite quotidienne : 429 avec resetAt, sans appel à Groq", async () => {
   assert.equal(data.code, "daily_limit");
   assert.equal(data.used, 2);
   assert.equal(data.resetAt, nextReset(Date.now()));
-  assert.equal(
-    calls.slice(before).filter((c) => c.url.startsWith("https://api.groq.com")).length,
-    0,
-  );
+  assert.equal(calls.slice(before).filter((c) => isHost(c.url, "api.groq.com")).length, 0);
 });
 
 const groqMiss = () => groqOk("FOUND: no\nCOMPANY: \nTITLE: \nLABELS: ");
@@ -346,7 +349,7 @@ test("GET /usage : compteur du jour sans appel à Groq ni écriture (#120)", asy
   assert.equal(r.status, 200);
   assert.equal(r.headers.get("Cache-Control"), "no-store");
   assert.deepEqual(await r.json(), { ok: true, used: 7, limit: 40, resetAt: nextReset(now) });
-  assert.ok(!calls.some((c) => c.url.startsWith("https://api.groq.com")));
+  assert.ok(!calls.some((c) => isHost(c.url, "api.groq.com")));
   // Seule écriture : le jeton vérifié mis en cache ; aucun compteur modifié
   for (const [k, v] of before) assert.equal(env.USAGE.store.get(k), v);
   assert.deepEqual(
@@ -363,7 +366,7 @@ test("GET /usage : 0 sans compteur, limite réglable, jeton en cache", async () 
   assert.equal(data.limit, 10);
   await worker.fetch(req("/usage", { method: "GET" }), env);
   await worker.fetch(req("/extract"), env);
-  assert.equal(calls.filter((c) => c.url.startsWith("https://api.trello.com")).length, 1);
+  assert.equal(calls.filter((c) => isHost(c.url, "api.trello.com")).length, 1);
 });
 
 test("GET /usage : mêmes erreurs d'authentification que /extract", async () => {
