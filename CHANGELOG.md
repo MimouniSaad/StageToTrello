@@ -19,6 +19,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Numérotation
 - Audit des dépendances en CI (job « Dépendances ») : `npm audit` bloquant à partir de *high*, vérification des signatures et attestations du registre npm, OSV-Scanner 2.7.1 (binaire à empreinte SHA-256 vérifiée) ; Readability déclaré en dépendance de développement et copie embarquée vérifiée par empreinte (#64).
 - Analyse statique (SAST) : job CI « SAST » avec Semgrep 1.187.0 (règles publiques `p/default` et `p/secrets`, et deux règles propres au projet, testées : pas de HTML brut ni de code dynamique dans l'extension, pas de secret dans les journaux du relais) ; CodeQL (`security-extended`) sur le JavaScript et les workflows, bloquant pour les nouvelles alertes *high* ou plus (#63).
 - Expressions régulières : `parseLlm` utilise des expressions fixes ; la ville lue dans le JSON-LD de la page est bornée à 100 caractères avant d'être échappée (#63).
+- Dépendances : `cross-spawn` 7.1.2 (GHSA-ghv9-86vm-4v8m), `node-forge` 1.4.4 (GHSA-w73w-hhm4-q25p), et `ws` 8.23.1 forcé pour miniflare en attendant une version corrigée de Wrangler (GHSA-37g9-w4hg-h9qr) (#146).
+- Intégrité des versions publiées : chaque GitHub Release joint l'empreinte SHA-256 du paquet (`SHA256SUMS`) et une attestation de provenance SLSA (niveau Build L2) signée sans clé par Sigstore (`actions/attest`, épinglée par SHA), vérifiée par `gh attestation verify` avant la publication ; procédure de vérification dans le README (#66).
 
 ## [3.1.0] - 2026-11-21
 
