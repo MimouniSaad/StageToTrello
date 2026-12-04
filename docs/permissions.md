@@ -57,3 +57,49 @@ La CSP s'applique aux **pages de l'extension** : le popup (`popup.html`) et le s
    - option « auto » ;
    - notification de résultat, popup fermé ;
    - lien « Confidentialité ».
+
+## Vérifier que la CSP bloque
+
+Le test manuel ci-dessus montre que la CSP **ne casse rien**. Ces essais montrent qu'elle **bloque** ce qu'elle doit bloquer : ils simulent, depuis la console, ce que ferait un code injecté dans le popup.
+
+### Se placer dans le bon contexte
+
+La console doit s'exécuter **dans la page du popup** ; sinon les résultats ne prouvent rien.
+
+1. `about:debugging` → Ce Firefox → **Inspecter** sur StageToTrello.
+2. Dans la boîte à outils, menu **⋯** → **Désactiver le masquage automatique des popups** (sinon le popup se ferme dès qu'on clique dans la console).
+3. Ouvrir le popup depuis la barre d'outils.
+4. Icône de sélection de cadre (_Select an iframe as the currently targeted document_) → choisir la ligne qui se termine par `/popup.html`.
+5. Vérifier :
+   ```js
+   location.href; // attendu : "moz-extension://…/popup.html"
+   ```
+
+> **Piège** : si les messages CSP citent la directive `default-src 'none'`, la console n'est pas dans le popup mais dans une page de secours des outils de développement de Firefox (l'arrière-plan, non persistant, était arrêté). Cette page bloque **toutes** les connexions, Trello compris : recommencer à l'étape 3.
+
+### Essais et résultats attendus
+
+| Essai | Commande | Attendu |
+|---|---|---|
+| Connexion vers un site non autorisé (vol de jeton simulé) | `fetch("https://api.github.com/zen").then(r => r.text()).then(console.log, console.error)` | `NetworkError` et message CSP citant **notre** directive `connect-src https://api.trello.com https://stage-trello-relay.mimsaad03.workers.dev` |
+| API Trello autorisée | `fetch("https://api.trello.com/1/members/me").then(r => console.log("Trello :", r.status))` | `Trello : 401` (pas de jeton envoyé), aucun message CSP |
+| Relais autorisé | `fetch("https://stage-trello-relay.mimsaad03.workers.dev/").then(r => console.log("Relais :", r.status))` | un code HTTP (404, 405…), aucun message CSP |
+| Script en ligne injecté | `const s = document.createElement("script"); s.textContent = 'console.log("INJECTÉ")'; document.body.append(s);` | « INJECTÉ » ne s'affiche pas ; message CSP (`script-src`) |
+| Gestionnaire d'événement injecté | `document.body.insertAdjacentHTML("beforeend", '<img src="x" onerror="console.log(1)">')` | `1` ne s'affiche pas ; message CSP (`script-src`) |
+| Script distant | `const r = document.createElement("script"); r.src = "https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"; document.body.append(r);` | script non chargé ; message CSP (`script-src`) |
+
+`api.github.com` est choisi exprès : il autorise les requêtes venant d'autres sites (en-têtes CORS ouverts). Sans `connect-src`, la requête réussirait ; avec un site sans CORS, elle échouerait de toute façon et l'essai ne prouverait rien.
+
+Le premier essai peut aussi être lancé dans la console de l'arrière-plan (même CSP).
+
+### Ce que la CSP explicite apporte
+
+Pour le constater, charger une version d'avant #70 et relancer le premier essai : la requête vers GitHub **réussit**.
+
+| Essai | CSP par défaut de Firefox (avant #70) | CSP explicite (#70) |
+|---|---|---|
+| Connexion vers un site non autorisé | passe | bloquée (`connect-src`) |
+| Connexion vers Trello et le relais | passe | passe |
+| Script injecté, `onerror`, script distant | déjà bloqués | bloqués |
+
+Ces essais sont manuels ; ils pourront être automatisés avec les tests de bout en bout dans Firefox headless (#115).
