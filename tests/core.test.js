@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const Core = require("../extension/lib/core.js");
 
 test("parseLlm lit les 4 lignes et filtre les étiquettes inconnues", () => {
@@ -162,6 +164,71 @@ test("finalizeInfo garde le texte si la description JSON-LD est courte", () => {
   const jp = { company: "Acme", title: "X", desc: "d".repeat(299) };
   const r = Core.finalizeInfo("https://a.fr", { title: "", site: "" }, "texte", jp, info);
   assert.equal(r.desc, "texte");
+});
+
+const offres = path.join(__dirname, "fixtures", "offres");
+const meta0 = { title: "", site: "" };
+const info0 = { found: true, company: "", title: "", labels: [] };
+const ul = (n) => `<ul>${"<li>point de la liste assez long pour compter</li>".repeat(n)}</ul>`;
+
+test("isStructured : titres, listes ou plusieurs paragraphes", () => {
+  assert.equal(Core.isStructured("Intro\n\n## Missions\n\nx"), true);
+  assert.equal(Core.isStructured("Intro\n\n- a\n- b"), true);
+  assert.equal(Core.isStructured("1. a\n2. b"), true);
+  assert.equal(Core.isStructured("a\n\nb\n\nc"), true);
+  assert.equal(Core.isStructured("Un seul bloc inclusifVos missionsDans un environnement"), false);
+  assert.equal(Core.isStructured("a\n\nb"), false);
+  assert.equal(Core.isStructured("#pas un titre"), false);
+});
+
+test("finalizeInfo : JobPosting « à plat » remplacé par l'article structuré de la page (#126)", () => {
+  const jsonLd = fs.readFileSync(path.join(offres, "jobposting-plat.json"), "utf8");
+  const html = fs.readFileSync(path.join(offres, "jobposting-plat.html"), "utf8");
+  const expected = fs.readFileSync(path.join(offres, "jobposting-plat.md"), "utf8").trim();
+  const jp = Core.parseJobPosting([jsonLd]);
+  assert.ok(jp.desc.length > 300);
+  assert.equal(Core.isStructured(jp.desc), false);
+  const r = Core.finalizeInfo("https://acme.fr/offre", meta0, "texte", jp, info0, html);
+  assert.equal(r.desc, expected);
+  assert.equal(r.company, "Acme Conseil");
+  assert.equal(r.title, "Ingénieur Système - Paris");
+});
+
+test("finalizeInfo : JobPosting structuré gardé, même si la page l'est aussi", () => {
+  const desc = `Intro\n\n## Missions\n\n${"d".repeat(300)}`;
+  const jp = { company: "Acme", title: "X", desc };
+  const html = `<h2>Autre</h2>${ul(10)}`;
+  const r = Core.finalizeInfo("https://a.fr", meta0, "texte", jp, info0, html);
+  assert.equal(r.desc, desc);
+});
+
+test("finalizeInfo : JobPosting « à plat » gardé si la page est pauvre", () => {
+  const jp = { company: "Acme", title: "X", desc: "d".repeat(301) };
+  // Page vide (rendue en JavaScript)
+  assert.equal(Core.finalizeInfo("https://a.fr", meta0, "", jp, info0, "").desc, jp.desc);
+  // Page courte, même structurée
+  const court = Core.finalizeInfo(
+    "https://a.fr",
+    meta0,
+    "",
+    jp,
+    info0,
+    "<h2>Menu</h2><ul><li>a</li></ul>",
+  );
+  assert.equal(court.desc, jp.desc);
+  // Page longue mais elle aussi « à plat »
+  const plat = Core.finalizeInfo("https://a.fr", meta0, "", jp, info0, `<p>${"p".repeat(500)}</p>`);
+  assert.equal(plat.desc, jp.desc);
+});
+
+test("finalizeInfo : sans JobPosting, article de la page puis texte brut", () => {
+  const html = `<h2>Missions</h2>${ul(10)}`;
+  assert.match(
+    Core.finalizeInfo("https://a.fr", meta0, "texte", null, info0, html).desc,
+    /^## Missions/,
+  );
+  assert.equal(Core.finalizeInfo("https://a.fr", meta0, "texte", null, info0, "").desc, "texte");
+  assert.equal(Core.finalizeInfo("https://a.fr", meta0, "", null, info0, "").desc, "");
 });
 
 test("authorizeUrl construit l'URL d'autorisation Trello", () => {

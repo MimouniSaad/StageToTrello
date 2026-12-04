@@ -276,13 +276,31 @@ LABELS: 1 à 3 étiquettes parmi : ${labelNames.join(", ")}`;
 
   const hasFullJobPosting = (jp) => Boolean(jp && jp.company && jp.title);
 
-  // Description de la carte, en Markdown : celle du JobPosting si elle est assez longue,
-  // sinon l'article extrait par Readability (html), sinon le texte brut de la page.
+  // Markdown structuré : au moins un titre ou une liste, ou plusieurs paragraphes.
+  // Certains sites (ex. Capgemini) publient une description JobPosting « à plat » :
+  // ni balises ni retours à la ligne, un seul bloc illisible sur la carte.
+  function isStructured(md) {
+    if (/^(#{2,6} |- |\d+\. )/m.test(md)) return true;
+    return md.split(/\n{2,}/).filter((p) => p.trim()).length >= 3;
+  }
+
+  const MIN_DESC = 300;
+
+  // Description de la carte, en Markdown, par ordre de préférence :
+  // 1. celle du JobPosting si elle est assez longue et structurée ;
+  // 2. l'article extrait par Readability (html), ou à défaut le texte brut de la page,
+  //    s'il est assez long et structuré ;
+  // 3. celle du JobPosting même « à plat » si elle est assez longue (page pauvre,
+  //    rendue en JavaScript par exemple) ;
+  // 4. sinon l'article ou le texte de la page.
   function finalizeInfo(url, meta, text, jp, info, html = "") {
-    const desc =
-      jp && jp.desc.length > 300
-        ? jp.desc
-        : (html && Md.htmlToMarkdown(html)) || Md.htmlToMarkdown(text);
+    const jpDesc = (jp && jp.desc) || "";
+    const page = (html && Md.htmlToMarkdown(html)) || Md.htmlToMarkdown(text);
+    const jpLong = jpDesc.length > MIN_DESC;
+    let desc;
+    if (jpLong && isStructured(jpDesc)) desc = jpDesc;
+    else if (page.length > MIN_DESC && isStructured(page)) desc = page;
+    else desc = jpLong ? jpDesc : page;
     return {
       ...info,
       company: info.company || (jp && jp.company) || meta.site || domainName(url),
@@ -322,6 +340,7 @@ LABELS: 1 à 3 étiquettes parmi : ${labelNames.join(", ")}`;
     heuristicExtract,
     fromJobPosting,
     hasFullJobPosting,
+    isStructured,
     finalizeInfo,
     cardName,
     authorizeUrl,

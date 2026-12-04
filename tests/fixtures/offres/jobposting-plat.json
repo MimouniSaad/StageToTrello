@@ -1,0 +1,8 @@
+{
+  "@context": "https://schema.org",
+  "@type": "JobPosting",
+  "title": "Ingénieur Système - Paris",
+  "hiringOrganization": { "@type": "Organization", "name": "Acme Conseil" },
+  "jobLocation": { "@type": "Place", "address": { "addressLocality": "Paris" } },
+  "description": "Acme Conseil accompagne ses clients dans leur transformation numérique. Nous sommes une entreprise engagée et inclusiveVos missionsDans un environnement agile, vous administrez les serveurs Linux et Windows de nos clients, automatisez les déploiements avec Ansible et participez aux astreintes.Votre profilDiplômé d'un Bac+5 en informatique, vous connaissez les réseaux TCP/IP et un langage de script (Bash ou Python).Ce que nous offronsTélétravail partiel, formation continue et accompagnement à la certification."
+}
