@@ -56,10 +56,13 @@ test("Permissions : liste attendue, sans accès large", () => {
 
 test("Popup : aucun script en ligne ni gestionnaire d'événement dans le HTML", () => {
   const html = read("popup.html");
-  for (const tag of html.match(/<script\b[^>]*>/g) || []) {
-    assert.match(tag, /\bsrc="[^"]+\.js"/, `script en ligne : ${tag}`);
+  // Insensible à la casse (<SCRIPT>) et tolérant aux balises de fin comme </script >.
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script[^>]*>/gi)];
+  assert.ok(scripts.length > 0, "aucun <script> trouvé dans popup.html");
+  for (const [tag, attrs, body] of scripts) {
+    assert.match(attrs, /\bsrc\s*=\s*"[^"]+\.js"/i, `script sans src : ${tag}`);
+    assert.equal(body.trim(), "", `script en ligne : ${tag}`);
   }
-  assert.doesNotMatch(html, /<script\b[^>]*>[^<]+<\/script>/);
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i, "gestionnaire d'événement en ligne (onclick=…)");
   assert.doesNotMatch(html, /javascript:/i);
 });
