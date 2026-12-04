@@ -21,6 +21,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Numérotation
 - Expressions régulières : `parseLlm` utilise des expressions fixes ; la ville lue dans le JSON-LD de la page est bornée à 100 caractères avant d'être échappée (#63).
 - Dépendances : `cross-spawn` 7.1.2 (GHSA-ghv9-86vm-4v8m), `node-forge` 1.4.4 (GHSA-w73w-hhm4-q25p), et `ws` 8.23.1 forcé pour miniflare en attendant une version corrigée de Wrangler (GHSA-37g9-w4hg-h9qr) (#146).
 - Intégrité des versions publiées : chaque GitHub Release joint l'empreinte SHA-256 du paquet (`SHA256SUMS`) et une attestation de provenance SLSA (niveau Build L2) signée sans clé par Sigstore (`actions/attest`, épinglée par SHA), vérifiée par `gh attestation verify` avant la publication ; procédure de vérification dans le README (#66).
+- Extension durcie : politique de sécurité du contenu explicite dans le manifeste (`script-src 'self'`, `object-src 'none'`, connexions limitées à l'API Trello et au relais par `connect-src`) ; chaque permission justifiée dans `docs/permissions.md` ; test de cohérence entre la CSP, les permissions et l'adresse du relais (#70).
 
 ## [3.1.0] - 2026-11-21
 

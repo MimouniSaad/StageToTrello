@@ -21,6 +21,7 @@
     "https://api.trello.com/*",
     "https://stage-trello-relay.mimsaad03.workers.dev/*"
   ],
+  "content_security_policy": "script-src 'self'; object-src 'none'; connect-src https://api.trello.com https://stage-trello-relay.mimsaad03.workers.dev",
   "background": {
     "scripts": [
       "config.js",
