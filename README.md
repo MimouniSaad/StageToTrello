@@ -103,6 +103,7 @@ Pour les utilisateurs, rien d'autre que Firefox (version 140 ou plus récente su
 ├── scripts/check-version.js  # npm run version:check : même version SemVer partout (CI)
 ├── scripts/release-notes.js  # Notes d'une version extraites de CHANGELOG.md (workflow Release)
 ├── package.json              # Scripts test, lint, package ; outils (web-ext, ESLint, Prettier, Wrangler) et Readability en dépendances de développement, versions exactes
+├── docs/permissions.md       # Justification de chaque permission et de la CSP de l'extension
 └── docs/superpowers/         # Design et plan d'implémentation
 ```
 
@@ -201,7 +202,7 @@ Branches : on développe sur des branches `feature/`, `fix/`, `refactor/`, `chor
 
    Le script vérifie le manifeste et `config.js` (clé Trello, adresse du relais autorisée), l'absence de clé Groq dans `extension/`, la présence des icônes et des mentions de licence, puis lance les tests et `web-ext lint` (0 erreur exigée) avant de créer le zip. Il s'arrête au premier problème.
 
-5. **Envoi sur AMO** : <https://addons.mozilla.org/developers/> → StageToTrello → **Envoyer une nouvelle version** (première fois : **Submit a New Add-on** → **On this site**). Envoie le zip ; à la question sur le code source, réponds **Non** (aucune minification ni outil de build). Ajoute des notes de version et, pour les relecteurs, comment tester (connexion avec leur propre compte Trello, rôle du relais).
+5. **Envoi sur AMO** : <https://addons.mozilla.org/developers/> → StageToTrello → **Envoyer une nouvelle version** (première fois : **Submit a New Add-on** → **On this site**). Envoie le zip ; à la question sur le code source, réponds **Non** (aucune minification ni outil de build). Ajoute des notes de version et, pour les relecteurs, comment tester (connexion avec leur propre compte Trello, rôle du relais) et la justification des permissions et de la CSP (résumé de [`docs/permissions.md`](docs/permissions.md)).
 6. **Publier sur `main`** : PR `develop` → `main`, puis étiquette la version :
 
    ```bash
@@ -406,7 +407,8 @@ La première commande doit afficher `OK`, la seconde `Verification succeeded!`. 
 - **Versions publiées** : chaque release fournit l'empreinte SHA-256 du paquet et une attestation de provenance SLSA signée, vérifiables par tous (voir [Intégrité des versions publiées](#intégrité-des-versions-publiées-slsa)).
 - **Jeton Trello** : propre à chaque utilisateur, stocké uniquement dans le profil Firefox (`storage.local`). Il donne accès en lecture et écriture au compte Trello ; l'utilisateur peut le révoquer depuis les réglages de son compte Trello, rubrique applications.
 - **Données transmises** : au clic, le début du texte de la page est envoyé au relais, qui le transmet à Groq sans le conserver ; la description est envoyée à Trello. Le relais ne garde que des compteurs quotidiens liés à l'identifiant Trello (2 jours au plus) et un cache d'une heure de la vérification du jeton, sous forme hachée. Le manifeste le déclare (`data_collection_permissions` : `websiteContent`). Consulte les conditions d'utilisation de Groq et n'utilise l'extension que sur des offres publiques, pas sur des pages privées ou sensibles.
-- **Permissions** : `activeTab` (lire la page active au clic), `storage`, `identity` (connexion Trello), `notifications` (résultat de l'ajout quand le popup est fermé), et l'accès à `api.trello.com` et au relais `stage-trello-relay.mimsaad03.workers.dev` uniquement.
+- **Permissions** : `activeTab` (lire la page active au clic), `storage`, `identity` (connexion Trello), `notifications` (résultat de l'ajout quand le popup est fermé), et l'accès à `api.trello.com` et au relais `stage-trello-relay.mimsaad03.workers.dev` uniquement. Chaque permission est justifiée dans [`docs/permissions.md`](docs/permissions.md).
+- **CSP de l'extension** : le manifeste n'autorise que les scripts du paquet (`script-src 'self'`, ni script en ligne ni `eval`), aucun plugin, et des connexions vers Trello et le relais uniquement (`connect-src`). Le test `tests/manifest.test.js` vérifie que la CSP et les permissions restent cohérentes.
 
 - **Politique de confidentialité** : [`PRIVACY.md`](PRIVACY.md), accessible depuis le lien « Confidentialité » du popup (avant et après la connexion).
 - **Signaler une faille** : en privé, jamais dans un ticket public. Voir [`SECURITY.md`](SECURITY.md) (signalement privé de GitHub, délais, périmètre).
